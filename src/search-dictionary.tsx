@@ -15,13 +15,11 @@ export default function SearchDictionary() {
     const [suggestions, setSuggestions] = useState<string[]>([]);
     const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false);
 
-    const trimmedSearch = searchText.trim();
-
     // Fetch dictionary result
     const { data, isLoading } = useFetch<DictionaryResponse>(
-        `${API_BASE}/lookup?word=${encodeURIComponent(trimmedSearch)}`,
+        `${API_BASE}/lookup?word=${encodeURIComponent(searchText)}`,
         {
-            execute: trimmedSearch.length > 0,
+            execute: searchText.length > 0,
             keepPreviousData: false,
             onError: () => {
                 // Silent error - will show suggestions instead
@@ -29,18 +27,16 @@ export default function SearchDictionary() {
         }
     );
 
-    // Fetch suggestions when lookup doesn't find exact match
+    // Fetch suggestions when lookup doesn't find exact match or has trailing space
     useEffect(() => {
-        const trimmedQuery = searchText.trim();
-
-        if (!trimmedQuery) {
+        if (!searchText) {
             setSuggestions([]);
             return;
         }
 
         // Only skip suggestions if we have an exact match for current search AND no trailing space
         const hasTrailingSpace = searchText.endsWith(" ");
-        const currentWordMatches = data?.word?.toLowerCase() === trimmedQuery.toLowerCase();
+        const currentWordMatches = data?.word?.toLowerCase() === searchText.toLowerCase();
         if (data?.exists === true && currentWordMatches && !hasTrailingSpace) {
             setSuggestions([]);
             return;
@@ -78,9 +74,9 @@ export default function SearchDictionary() {
 
     // Determine what to show
     // Only show results if the returned word matches our search (avoid showing stale data)
-    const wordMatches = data?.word?.toLowerCase() === trimmedSearch.toLowerCase();
+    const wordMatches = data?.word?.toLowerCase() === searchText.toLowerCase();
     const hasResults = data?.exists === true && wordMatches && data.results && data.results.length > 0;
-    const word = data?.word || trimmedSearch;
+    const word = data?.word || searchText;
 
     return (
         <List
@@ -96,8 +92,8 @@ export default function SearchDictionary() {
                     title="Từ Điển Tiếng Việt"
                     description="Nhập từ để tra cứu nghĩa, phát âm IPA và bản dịch"
                 />
-            ) : (searchText.endsWith(" ") && suggestions.length > 0) ? (
-                <List.Section title={`Gợi ý tiếp theo cho "${trimmedSearch}"`}>
+            ) : (searchText.endsWith(" ") || !hasResults) && suggestions.length > 0 ? (
+                <List.Section title={`Gợi ý tiếp theo cho "${searchText}"`}>
                     {suggestions.map((suggestion, index) => (
                         <List.Item
                             key={index}
@@ -135,42 +131,11 @@ export default function SearchDictionary() {
                         word={word}
                     />
                 ))
-            ) : suggestions.length > 0 ? (
-                // Show suggestions when no exact match
-                <List.Section title="Gợi ý từ">
-                    {suggestions.map((suggestion, index) => (
-                        <List.Item
-                            key={index}
-                            title={suggestion}
-                            icon={Icon.Text}
-                            actions={
-                                <ActionPanel>
-                                    <Action
-                                        title="Tra Từ Này"
-                                        icon={Icon.MagnifyingGlass}
-                                        onAction={() => handleSelectSuggestion(suggestion)}
-                                    />
-                                    <Action
-                                        title="Phát Âm"
-                                        icon={Icon.Speaker}
-                                        onAction={() => playTTS(suggestion)}
-                                        shortcut={{ modifiers: ["cmd"], key: "p" }}
-                                    />
-                                    <Action.CopyToClipboard
-                                        title="Sao Chép"
-                                        content={suggestion}
-                                        shortcut={{ modifiers: ["cmd"], key: "c" }}
-                                    />
-                                </ActionPanel>
-                            }
-                        />
-                    ))}
-                </List.Section>
             ) : !isLoading && !isLoadingSuggestions ? (
                 <List.EmptyView
                     icon={Icon.MagnifyingGlass}
                     title="Không tìm thấy"
-                    description={`Không tìm thấy từ "${trimmedSearch}"`}
+                    description={`Không tìm thấy từ "${searchText}"`}
                 />
             ) : null}
         </List>
@@ -231,7 +196,7 @@ function MeaningItem({
                     <Action
                         title="Phát Âm"
                         icon={Icon.Speaker}
-                        onAction={() => playTTS(word)}
+                        onAction={() => playTTS(word, langResult.lang_code)}
                         shortcut={{ modifiers: ["cmd"], key: "p" }}
                     />
                     <Action.CopyToClipboard
@@ -284,6 +249,9 @@ function RelatedWordLookup({ word }: { word: string }) {
 
 function WordDetail({ word, langResult }: { word: string; langResult: LanguageResult }) {
     const markdown = generateWebStyleMarkdown(word, langResult);
+    const hasMetadata = (langResult.pronunciations && langResult.pronunciations.length > 0) ||
+        (langResult.translations && langResult.translations.length > 0) ||
+        (langResult.relations && langResult.relations.length > 0);
 
     return (
         <Detail
@@ -294,7 +262,7 @@ function WordDetail({ word, langResult }: { word: string; langResult: LanguageRe
                     <Action
                         title="Phát Âm"
                         icon={Icon.Speaker}
-                        onAction={() => playTTS(word)}
+                        onAction={() => playTTS(word, langResult.lang_code)}
                     />
                     <Action.CopyToClipboard
                         title="Sao Chép Từ"
@@ -321,51 +289,53 @@ function WordDetail({ word, langResult }: { word: string; langResult: LanguageRe
                 </ActionPanel>
             }
             metadata={
-                <Detail.Metadata>
-                    {langResult.pronunciations && langResult.pronunciations.length > 0 && (
-                        <>
-                            <Detail.Metadata.TagList title="Phiên âm IPA">
-                                {langResult.pronunciations.filter(p => p.region && p.ipa).map((p, i) => (
-                                    <Detail.Metadata.TagList.Item
-                                        key={i}
-                                        text={`${p.region}: ${p.ipa}`}
-                                        color="#AF52DE"
-                                    />
-                                ))}
-                            </Detail.Metadata.TagList>
-                            <Detail.Metadata.Separator />
-                        </>
-                    )}
-                    {langResult.translations && langResult.translations.length > 0 && (
-                        <>
-                            <Detail.Metadata.Label title="Bản dịch" text="" />
-                            {groupTranslations(langResult.translations).map((t, i) => (
-                                <Detail.Metadata.Label key={i} title={t.lang} text={t.words} />
-                            ))}
-                            <Detail.Metadata.Separator />
-                        </>
-                    )}
-
-                    {langResult.relations && langResult.relations.length > 0 && (
-                        <>
-                            <Detail.Metadata.Label title="Từ liên quan" text="" />
-                            {Object.entries(groupRelations(langResult.relations)).slice(0, 3).map(([type, words], i) => (
-                                <Detail.Metadata.TagList key={i} title={type}>
-                                    {words.slice(0, 4).map((w, j) => (
-                                        <Detail.Metadata.TagList.Item key={j} text={w} color="#007AFF" />
+                hasMetadata ? (
+                    <Detail.Metadata>
+                        {langResult.pronunciations && langResult.pronunciations.length > 0 && (
+                            <>
+                                <Detail.Metadata.TagList title="Phiên âm IPA">
+                                    {langResult.pronunciations.filter(p => p.region && p.ipa).map((p, i) => (
+                                        <Detail.Metadata.TagList.Item
+                                            key={i}
+                                            text={`${p.region}: ${p.ipa}`}
+                                            color="#AF52DE"
+                                        />
                                     ))}
                                 </Detail.Metadata.TagList>
-                            ))}
-                        </>
-                    )}
-                </Detail.Metadata>
+                                <Detail.Metadata.Separator />
+                            </>
+                        )}
+                        {langResult.translations && langResult.translations.length > 0 && (
+                            <>
+                                <Detail.Metadata.Label title="Bản dịch" text="" />
+                                {groupTranslations(langResult.translations).map((t, i) => (
+                                    <Detail.Metadata.Label key={i} title={t.lang} text={t.words} />
+                                ))}
+                                <Detail.Metadata.Separator />
+                            </>
+                        )}
+
+                        {langResult.relations && langResult.relations.length > 0 && (
+                            <>
+                                <Detail.Metadata.Label title="Từ liên quan" text="" />
+                                {Object.entries(groupRelations(langResult.relations)).slice(0, 3).map(([type, words], i) => (
+                                    <Detail.Metadata.TagList key={i} title={type}>
+                                        {words.slice(0, 4).map((w, j) => (
+                                            <Detail.Metadata.TagList.Item key={j} text={w} color="#007AFF" />
+                                        ))}
+                                    </Detail.Metadata.TagList>
+                                ))}
+                            </>
+                        )}
+                    </Detail.Metadata>
+                ) : undefined
             }
         />
     );
 }
 
-async function playTTS(word: string) {
-    const audioUrl = `${API_BASE}/tts?word=${encodeURIComponent(word)}&lang=vi`;
+async function playTTS(word: string, lang = "vi") {
+    const audioUrl = `${API_BASE}/tts?word=${encodeURIComponent(word)}&lang=${lang}`;
     const tempFile = `/tmp/dict_tts_${Date.now()}.mp3`;
     try {
         showToast({ style: Toast.Style.Animated, title: "Đang phát âm..." });

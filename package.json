@@ -1,8 +1,8 @@
 {
     "name": "vietnamese-dictionary",
-    "title": "Từ Điển Tiếng Việt",
+    "title": "Từ Điển Tiếng Việt - đa ngôn ngữ",
     "description": "Tra cứu từ điển tiếng Việt với 357,000+ từ vựng, định nghĩa, phát âm IPA và bản dịch",
-    "icon": "extension-icon.png",
+    "icon": "📖",
     "categories": [
         "Other"
     ],
@@ -10,8 +10,8 @@
     "commands": [
         {
             "name": "search-dictionary",
-            "title": "Từ Điển Tiếng Việt",
-            "description": "Tra cứu từ vựng tiếng Việt - Anh",
+            "title": "Tra cứu từ điển",
+            "description": "Tra cứu từ vựng tiếng Việt",
             "mode": "view"
         }
     ],
